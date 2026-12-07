@@ -10,15 +10,27 @@ Defender. I hosted the OPNsense firewall, the DVWA target VM and the Suricata se
 
 ### Five custom Suricata rules
 
-| SID | Detects | Attack stage |
-|-----|---------|--------------|
-| `9000011` | `uid=`/`gid=` command output in the server response | Command injection → RCE |
-| `9000010` | `c=` command parameter on an uploaded script under `/hackable/uploads/` | Web shell |
-| `9000012` | `/etc/passwd` path in the request | Local file inclusion |
-| `9000040` | `uid=`/`gid=` shell output over raw TCP | Bind shell |
-| `9000030` | 20+ DNS queries to one domain in 10 seconds | DNS tunnelling / exfiltration |
+| SID | Detects | Attack stage | MITRE ATT&CK |
+|-----|---------|--------------|--------------|
+| `9000011` | `uid=`/`gid=` command output in the server response | Command injection → RCE | T1190 Exploit Public-Facing Application; T1059.004 Unix Shell |
+| `9000010` | `c=` command parameter on an uploaded script under `/hackable/uploads/` | Web shell | T1505.003 Server Software Component: Web Shell |
+| `9000012` | `/etc/passwd` path in the request | Local file inclusion | T1083 File and Directory Discovery; T1003.008 OS Credential Dumping: /etc/passwd and /etc/shadow |
+| `9000040` | `uid=`/`gid=` shell output over raw TCP | Bind shell | T1059.004 Unix Shell; T1095 Non-Application Layer Protocol |
+| `9000030` | 20+ DNS queries to one domain in 10 seconds | DNS tunnelling / exfiltration | T1071.004 Application Layer Protocol: DNS; T1048 Exfiltration Over Alternative Protocol |
 
 The rules are result-based: they match the outcome of an attack (the `uid=` output, the `/etc/passwd` contents) rather than one specific payload. A command injection can be written many ways, but a successful one returns the same shaped output, so matching the result catches more variants than signaturing each input.
+
+### Mapping to MITRE ATT&CK
+
+Each rule is tied to the ATT&CK technique whose *behaviour* it detects, not to one payload. Because the rules match the result of an attack, a single rule covers every variant of its technique:
+
+- **T1190 Exploit Public-Facing Application → T1059.004 Command and Scripting Interpreter: Unix Shell** — the command-injection rule (`9000011`) catches the shell output (`uid=`/`gid=`) that any successful injection returns.
+- **T1505.003 Server Software Component: Web Shell** — rule `9000010` detects the `c=` command parameter on a script dropped under the uploads directory.
+- **T1083 File and Directory Discovery / T1003.008 OS Credential Dumping: /etc/passwd and /etc/shadow** — the LFI rule (`9000012`) flags `/etc/passwd` disclosure attempts.
+- **T1059.004 Unix Shell over T1095 Non-Application Layer Protocol** — the bind-shell rule (`9000040`) matches shell output on any raw TCP port, not just HTTP.
+- **T1071.004 Application Layer Protocol: DNS / T1048 Exfiltration Over Alternative Protocol** — the DNS rule (`9000030`) fires on a burst of queries to one domain, the signature of DNS tunnelling.
+
+The egress lesson maps too: when the reverse shell was blocked on port 4444 and moved to 443, it combined **T1571 Non-Standard Port** with **T1071.001 Application Layer Protocol: Web Protocols** and **T1573 Encrypted Channel** — which is exactly why a port rule can't catch it, and inspection or volume/destination anomaly is needed instead.
 
 ### False-positive tuning
 
